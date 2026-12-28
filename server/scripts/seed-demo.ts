@@ -69,20 +69,30 @@ const places = await db.place.findMany();
 // One drawing per kind, shared by all its copies, so thousands of items are quick to make.
 const drawings = await Promise.all(kinds.map(([, , shape, color], i) => (shape ? draw(shape, color, backdrops[i % 5]!) : null)));
 
-for (let i = total - 1; i >= 0; i -= 1) {
-  const [title, category, , , hiddenDetail] = kinds[i % kinds.length]!;
-  const drawing = drawings[i % kinds.length];
-  await db.item.create({
-    data: {
-      title,
-      description: drawing ? "Handed to the desk in good condition." : "Bring another proof of identity to collect it.",
-      hiddenDetail,
-      categoryId: categories.get(category)!,
-      placeId: places[(i * 7) % places.length]!.id,
-      foundOn: new Date(Date.now() - (i % 28) * 86_400_000),
-      postedById: finder!.id,
-      ...(drawing ? { photos: { create: drawing } } : {}),
-    },
+// Added 1,000 at a time. The highest number goes in first, so number 0 ends up as the newest.
+const order = Array.from({ length: total }, (_, i) => total - 1 - i);
+for (let start = 0; start < total; start += 1000) {
+  const batch = order.slice(start, start + 1000);
+  const added = await db.item.createManyAndReturn({
+    select: { id: true },
+    data: batch.map((i) => {
+      const [title, category, , , hiddenDetail] = kinds[i % kinds.length]!;
+      return {
+        title,
+        description: drawings[i % kinds.length] ? "Handed to the desk in good condition." : "Bring another proof of identity to collect it.",
+        hiddenDetail,
+        categoryId: categories.get(category)!,
+        placeId: places[(i * 7) % places.length]!.id,
+        foundOn: new Date(Date.now() - (i % 28) * 86_400_000),
+        postedById: finder!.id,
+      };
+    }),
+  });
+  await db.itemPhoto.createMany({
+    data: added.flatMap(({ id }, n) => {
+      const drawing = drawings[batch[n]! % kinds.length];
+      return drawing ? [{ ...drawing, itemId: id }] : [];
+    }),
   });
 }
 const newest = await db.item.findMany({ orderBy: { id: "desc" }, take: 2 });

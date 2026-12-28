@@ -1,12 +1,28 @@
 {
   "name": "handback",
   "private": true,
-  "engines": { "node": ">=24" },
-  "workspaces": ["server"],
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "server",
+    "client"
+  ],
   "scripts": {
-    "dev": "npm run dev --workspace server",
-    "start": "npm run start --workspace server",
+    "services": "docker compose up -d --wait",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "build": "npm run build -w client",
+    "start": "npm run start -w server",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm run test --workspaces"
+    "test": "npm run test --workspaces",
+    "check:secrets": "node scripts/check-secrets.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "mysql2": "3.27.0"
   }
 }

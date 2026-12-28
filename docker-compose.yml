@@ -1,0 +1,24 @@
+# Local database and cache. Unusual ports, so they never clash with other projects.
+name: handback
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: handback
+      POSTGRES_PASSWORD: handback
+      POSTGRES_DB: handback
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "handback"]
+      interval: 2s
+      retries: 30
+  redis:
+    image: redis:7
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+volumes:
+  pgdata:

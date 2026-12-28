@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { trace } from "@opentelemetry/api";
 import sharp from "sharp";
 import { HttpError } from "./errors.ts";
 import { storage } from "./storage.ts";
@@ -7,6 +8,7 @@ import { storage } from "./storage.ts";
 sharp.cache(false);
 sharp.concurrency(1);
 
+const tracer = trace.getTracer("handback");
 const MAX_PIXELS = 50_000_000;
 const MAX_CONVERSIONS = 2;
 
@@ -31,7 +33,11 @@ export type SavedPhoto = { storageKey: string; width: number; height: number };
 export const cardKey = (key: string) => `${key}-card.webp`;
 export const fullKey = (key: string) => `${key}-full.webp`;
 
-async function toWebp(file: string) {
+// Shows up as its own step in a trace, so slow conversions are easy to see.
+const toWebp = (file: string) =>
+  tracer.startActiveSpan("convert photo", (span) => convert(file).finally(() => span.end()));
+
+async function convert(file: string) {
   try {
     const input = sharp(file, { limitInputPixels: MAX_PIXELS });
     const { format } = await input.metadata();

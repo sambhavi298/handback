@@ -3,12 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/index.ts",
-    "start": "node src/index.ts",
+    "dev": "node --watch --import ./src/tracing.ts src/index.ts",
+    "start": "node --import ./src/tracing.ts src/index.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "postinstall": "prisma generate",
-    "migrate": "prisma migrate deploy"
+    "migrate": "prisma migrate deploy",
+    "make-admin": "node scripts/make-admin.ts",
+    "seed:demo": "node scripts/seed-demo.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",

@@ -1,6 +1,6 @@
 # Handback: full-stack project spec
 
-This is a starting proposal. Sambhavi can change any choice in it.
+Version 1 is built. This file describes what the code does today, and Sambhavi can change any choice in it. The choices made while building are listed under "Choices made while building".
 
 ## The idea
 
@@ -74,7 +74,7 @@ One Express server in one Docker container on Render serves the React app and th
 | Backend | Node.js, Express, TypeScript, Zod | Small, familiar and easy to trace |
 | Database | PostgreSQL with Prisma | Rules in the database, parameterised queries by default |
 | Cache and limits | Redis | Shared by the cache and the rate limiter |
-| Photos | sharp and Cloudflare R2 | sharp makes the WebP files, R2 stores them |
+| Photos | sharp and Cloudflare R2 | sharp makes the WebP files, R2 stores them privately, and the server sends them |
 | Email | Resend | Password resets and claim decisions |
 | Monitoring | Pino, OpenTelemetry, Grafana Cloud | Logs, traces and p95 in one place |
 | Testing | Vitest, Supertest, Playwright, k6 | API, browser and load tests |
@@ -82,17 +82,31 @@ One Express server in one Docker container on Render serves the React app and th
 
 The code is one repo using npm workspaces: `server/` for the API now, and `client/` for the website when its first block starts. Node 24 runs the TypeScript files directly, so the server has no build step; `tsc` only checks types.
 
+## Choices made while building
+
+| Choice | What was picked | Why | What it costs |
+| --- | --- | --- | --- |
+| Look | A cloakroom ticket: pale page, dark green, marigold, a perforated edge on each card | Fits a lost-property desk, and every item needs a number anyway | A light look only, no dark mode |
+| Fonts | Bricolage Grotesque for headings, Atkinson Hyperlegible for text | The second was drawn to be easy to read | Two font files to load |
+| Ticket number | The item's own id | One number for the site, the desk and the database | People can guess how many items there have been |
+| Sending photos | Through the server, from a private bucket | No domain needed, and one address for everything | Uses the server's bandwidth |
+| Clean-up | At start-up and every hour, inside the server | The free server sleeps, so a fixed daily time could be missed | A late pickup can run over by up to an hour, or longer while the server sleeps |
+| When Redis is down | Limits are counted in the server's memory for a while | The site keeps working and the limits still hold | Counts start again after a restart |
+| Reset links | The code sits after a # in the address | Browsers never send that part, so it cannot reach a log | None |
+| One claim each | A person whose claim was rejected or expired cannot claim that item again on the site | Stops people guessing until they are right | They have to visit the desk |
+| Prisma 7 | Version 7, with two of its inner packages raised to patched versions | Version 8 had no matching client yet | The two pins in `package.json` can go when Prisma updates them |
+
 ## Data model
 
 Nine tables hold everything. The important rules live in the database, so a bug in the code cannot break them.
 
 | Table | Main columns | Rule the database enforces |
 | --- | --- | --- |
-| `users` | email, password\_hash, role, is\_suspended | Email is unique |
+| `users` | name, email, password\_hash, role, is\_suspended | Email is unique |
 | `sessions` | token\_hash, user\_id, expires\_at | Only the hash of the token is stored |
 | `categories` | name, allows\_photos | Name is unique |
 | `places` | name | Name is unique |
-| `items` | title, description, category\_id, place\_id, found\_on, hidden\_detail, status, posted\_by | Status is open, claimed, returned or archived |
+| `items` | title, description, category\_id, place\_id, found\_on, hidden\_detail, status, posted\_by, pickup\_by | Status is open, claimed, returned or archived |
 | `item_photos` | item\_id, position, storage\_key, width, height | At most 3 per item |
 | `claims` | item\_id, claimant\_id, proof, status, decided\_by | One claim per person per item, and one approved claim per item |
 | `saves` | user\_id, item\_id | One save per person per item |
@@ -111,8 +125,10 @@ Three indexes matter most: items by status with the newest first for the Browse 
 | `PATCH /api/items/:id` | Edit own open item | Member |
 | `PUT` and `DELETE /api/items/:id/save` | Save or unsave | Member |
 | `POST /api/items/:id/claims` | Claim an item with proof | Member |
+| `GET /api/me` | Who is logged in, and which items they saved | Visitor |
+| `GET /api/options` | Categories and places | Visitor |
 | `GET /api/me/claims`, `/posts`, `/saves` | My activity | Member |
-| `GET /api/desk/claims` | Waiting claims, with proof and hidden detail | Desk staff |
+| `GET /api/desk/claims?view=waiting` or `pickup` | Claims to decide, or ready for pickup, with proof and hidden detail | Desk staff |
 | `POST /api/desk/claims/:id/approve`, `/reject` | Decide a claim | Desk staff |
 | `POST /api/desk/items/:id/return` | Mark as handed back | Desk staff |
 | `DELETE /api/desk/items/:id` | Remove a post | Desk staff |
@@ -129,7 +145,7 @@ Two smaller admin routes list all accounts (`GET /api/admin/users`) and edit the
 | Argon2id password hashing | Starts at the [OWASP minimum](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html): 19 MiB of memory, 2 iterations, parallelism 1. Raised if the live server has room. | The stored value starts with `$argon2id$`. A wrong password and an unknown email give the same message. |
 | API keys on the server only | Keys for storage, email, database and cache sit in the host’s settings. The browser only ever calls `/api`. No secret gets a `VITE_` name, because Vite copies those into the browser code. | The test pipeline scans the repo and the built frontend for keys and fails if it finds one. |
 | Role-based access control | One list maps each role to its allowed actions, and every protected route checks it. The role is read from the database on each request, so a demoted account loses access at once. | A test calls every route as all four roles and checks who gets in. |
-| Parameterised queries | Prisma sends values separately from the SQL. The one handwritten query uses the safe `$queryRaw` template, and a lint rule bans `$queryRawUnsafe`. | A test searches for `' OR 1=1 --` and gets a normal “no results”. |
+| Parameterised queries | Prisma sends values separately from the SQL. The one handwritten query, the health check, uses the safe `$queryRaw` template, and the secret check bans `$queryRawUnsafe`. | A test searches for `' OR 1=1 --` and gets a normal “no results”. |
 | Rate limiting | Counters in Redis, with the limits listed below. | A test goes one over a limit and gets a 429 with a wait time. |
 | Secure cookies | One `__Host-session` cookie: HttpOnly, Secure, SameSite=Lax, 7 days. The site and API share one address, so no cross-site cookie is needed. | A test reads the cookie header. Logging out deletes the session. |
 
@@ -159,7 +175,7 @@ Campus Wi-Fi can put hundreds of students behind one network address. Limits by 
 | Lazy-loaded images | Photos below the first row load only when scrolled near. The first row loads at once, because it is already visible. | The network panel shows no request for a photo that is off screen. |
 | Photos converted to WebP | The browser shrinks large photos before sending. The server accepts JPEG, PNG or WebP up to 8 MB. It makes a 400 px card photo and a 1200 px full photo, both WebP. This also removes the GPS location that phones hide in photos. | A test uploads a JPEG with a location in it and gets back WebP without one. |
 | Paginated results | 24 items a page, never more than 50. The next page starts after the last item seen, so new posts do not cause repeats. | A test adds an item between page 1 and page 2 and finds no duplicate. |
-| No N+1 queries | An N+1 bug means one query for the list, then one more for every card. Handback joins photo, category and place into the list query. | A test counts queries for 24 items and for 48. Both counts must match. |
+| No N+1 queries | An N+1 bug means one query for the list, then one more for every card. Handback loads the list, then the photos, categories and places for all its items in one query each, however long the list is. | A test counts queries for 24 items and for 48. Both counts must match. |
 | Brotli compression | JavaScript and CSS are compressed once at build time. API replies are compressed as they are sent, using Express’s `compression` package, which [supports Brotli](https://expressjs.com/en/resources/middleware/compression). Photos are skipped because WebP is already compressed. | The reply header says `content-encoding: br`. |
 
 Build the slow N+1 version first and save its trace. The before-and-after picture is the best evidence that the fix worked.
@@ -170,7 +186,7 @@ Build the slow N+1 version first and save its trace. The before-and-after pictur
 | --- | --- | --- |
 | Skeleton loaders | Grey shapes the exact size of the real cards, item page and desk queue. | Slow the network in the browser and watch each page load. |
 | Optimistic UI with rollback | Tapping Save fills the bookmark at once. If the server refuses or times out, the bookmark empties again and a message offers Retry. Claims are not optimistic, because staff must decide them. | A browser test forces an error and expects the bookmark to go back. |
-| No layout shifts | Each photo’s width and height are stored, so its space is held before it loads. Messages float over the page instead of pushing it down. | Lighthouse reports a layout shift score (CLS) under 0.1. |
+| No layout shifts | Each photo’s width and height are stored, so its space is held before it loads. Messages float over the page instead of pushing it down. | A browser test measures a layout shift score (CLS) under 0.1. |
 | Responsive layouts | One column on phones, two on tablets, four on laptops. Filters open from the bottom on phones. The desk queue turns from a table into cards. | Browser tests run at 360, 768 and 1280 px and find no sideways scrolling. |
 | Proper empty states | Each empty screen says why it is empty and what to do next, as listed below. | A browser test opens each screen with no data. |
 | Smooth page transitions | The card photo grows into the item page photo in about 200 ms, using the browser’s View Transitions feature, [supported by all major browsers since October 2025](https://web.dev/blog/same-document-view-transitions-are-now-baseline-newly-available). Older browsers just change page. | Turn on “reduce motion” on the device and the animation is gone. |
@@ -225,13 +241,31 @@ A rollback restores code, not the database. Each release may therefore only add 
 
 These targets are starting guesses. Reset them after the first week of real traffic.
 
+## What was measured
+
+Measured on a laptop on 28 December 2026, with 5,000 made-up items and the server running in Docker. These are not numbers from the live site.
+
+| What | Before | After |
+| --- | --- | --- |
+| Browse list, N+1 fixed | 73 queries, p95 75 ms | 4 queries, p95 5 ms |
+| Browse page, cache off and on | p95 45 ms | p95 12 ms |
+| One item, cache off and on | p95 9.8 ms | p95 2.9 ms |
+| Categories and places, cache off and on | median 2.8 ms, p95 4.3 ms | median 1.9 ms, p95 4.1 ms |
+
+- **Load test (k6, 50 seconds, 9 requests a second):** p95 was 15 ms for Browse, 24 ms for search and 13 ms for one item. No request failed.
+- **Memory:** 6 people each posting 3 photos of 6 MB at the same moment used at most 367 MB of the 512 MB. Two photos are converted at a time, and the rest wait on disk.
+- **Layout shift:** 0.002 on Browse and under 0.001 on the item page.
+- **Backup:** a restore into an empty database took 5 seconds with 30 items.
+
+Render's free server has about a tenth of a processor core, so the same server was also tried with that limit. Browse took about 0.1 s and logging in 1 to 3 s. A post with one photo took 4 to 5 s and with three photos 5.4 s. Starting up took 78 s. Expect the log in and photo targets to be missed on the free plan.
+
 ## Only when users grow: ask first
 
 None of these six is part of version 1. When a signal below shows up, whoever is building stops and asks Sambhavi, and starts only after a yes.
 
 | Item | Signal to watch for | What would change | Go-ahead |
 | --- | --- | --- | --- |
-| Keep servers stateless | A second server is about to be added | Move the daily clean-up job out of the server and check that nothing is kept in its memory | Not asked yet |
+| Keep servers stateless | A second server is about to be added | Move the hourly clean-up job out of the server and check that nothing is kept in its memory | Not asked yet |
 | Horizontal scaling | p95 stays over target for a week after slow queries are fixed | Run two or more copies of the server, which needs a paid Render plan | Not asked yet |
 | Load balancing | Same moment as the second copy | Spread requests across the copies and skip any that fail the health check | Not asked yet |
 | Job queue | Photo uploads often take over 4 s, or emails go missing | Photo conversion and emails move to a separate worker | Not asked yet |

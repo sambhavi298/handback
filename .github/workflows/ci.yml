@@ -1,0 +1,86 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run check:secrets
+      - run: npm run test:deploy
+      - run: npm audit --audit-level=high
+
+  server-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: &services
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: handback, POSTGRES_PASSWORD: handback }
+        ports: ["55432:5432"]
+        options: --health-cmd "pg_isready -U handback" --health-interval 2s --health-retries 30
+      redis:
+        image: redis:7
+        ports: ["16379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *services
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with: { name: browser-report, path: playwright-report, retention-days: 7 }
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build --tag handback .
+
+  deploy:
+    needs: [checks, server-tests, browser-tests, image]
+    # Skipped until the Render service exists and its ID is saved in the repository settings.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.RENDER_SERVICE_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # One deploy at a time. A newer one waits, so it never interrupts a rollback.
+    concurrency: { group: deploy, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 24 }
+      - run: node scripts/deploy.mjs
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          COMMIT: ${{ github.sha }}

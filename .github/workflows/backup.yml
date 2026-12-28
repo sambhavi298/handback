@@ -1,0 +1,65 @@
+name: Backups
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # every night, 2:00 in India
+    - cron: "30 21 * * 0" # every week, one hour later: copy photos and test a restore
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_DEFAULT_REGION: auto
+  AWS_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+  BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+  BUCKET: ${{ vars.BACKUP_BUCKET }}
+  PATH_18: /usr/lib/postgresql/18/bin
+
+jobs:
+  backup:
+    if: vars.BACKUP_BUCKET != '' && github.event.schedule != '30 21 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash scripts/install-postgres-tools.sh
+      - name: Copy the database
+        env: { DATABASE_URL: "${{ secrets.BACKUP_DATABASE_URL }}" }
+        run: |
+          file="handback-$(date -u +%Y-%m-%d-%H%M).dump.enc"
+          PATH="$PATH_18:$PATH" bash scripts/backup.sh "$file"
+          aws s3 cp "$file" "s3://$BUCKET/database/$file"
+      - name: Delete copies older than 30 days
+        run: |
+          limit=$(date -u -d '30 days ago' +%Y-%m-%d)
+          aws s3 ls "s3://$BUCKET/database/" | awk '{print $4}' | while read -r file; do
+            day=${file:9:10}
+            if [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$day" < "$limit" ]]; then aws s3 rm "s3://$BUCKET/database/$file"; fi
+          done
+
+  weekly:
+    if: vars.BACKUP_BUCKET != '' && (github.event.schedule == '30 21 * * 0' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: restore }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash scripts/install-postgres-tools.sh
+      - name: Restore the newest backup into an empty database
+        env: { RESTORE_URL: "postgresql://postgres:restore@localhost:5432/postgres" }
+        run: |
+          newest=$(aws s3 ls "s3://$BUCKET/database/" | awk '{print $4}' | sort | tail -1)
+          [ -n "$newest" ] || { echo "There is no backup"; exit 1; }
+          [[ "${newest:9:10}" > "$(date -u -d '3 days ago' +%Y-%m-%d)" ]] || { echo "The newest backup, $newest, is too old"; exit 1; }
+          aws s3 cp "s3://$BUCKET/database/$newest" backup.enc
+          PATH="$PATH_18:$PATH" bash scripts/restore-test.sh backup.enc
+      - name: Copy new photos to the backup bucket
+        run: aws s3 sync "s3://${{ vars.R2_BUCKET }}" "s3://$BUCKET/photos"

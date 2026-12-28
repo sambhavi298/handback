@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { trace } from "@opentelemetry/api";
+import { isSpanContextValid, trace } from "@opentelemetry/api";
 import { pino } from "pino";
 import { pinoHttp } from "pino-http";
 import type { Request, Response } from "express";
@@ -18,8 +18,17 @@ export const logger = pino({
   // Adds the trace ID, so a slow log line leads straight to its trace.
   mixin() {
     const span = trace.getActiveSpan()?.spanContext();
-    return span ? { traceId: span.traceId } : {};
+    return span && isSpanContextValid(span) ? { traceId: span.traceId } : {};
   },
+});
+
+const describe = (req: Request, res: Response) => ({
+  requestId: req.id,
+  userId: req.user?.id,
+  method: req.method,
+  // The path without the query: a search or a reset link should not end up in the logs.
+  route: req.originalUrl?.split("?")[0],
+  status: res.statusCode,
 });
 
 // One JSON line per request. It lists exactly what is logged, so private data cannot slip in.
@@ -37,14 +46,8 @@ export function requestLogger(destination = logger) {
       error || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info",
     customSuccessMessage: () => "request",
     customErrorMessage: () => "request",
-    customProps: (req, res) => ({
-      requestId: req.id,
-      userId: req.user?.id,
-      method: req.method,
-      // The path without the query: a search or a reset link should not end up in the logs.
-      route: req.originalUrl?.split("?")[0],
-      status: res.statusCode,
-    }),
+    customSuccessObject: (req, res, extra) => ({ ...describe(req, res), ...extra }),
+    customErrorObject: (req, res, _error, extra) => ({ ...describe(req, res), durationMs: extra.durationMs }),
     autoLogging: { ignore: (req) => req.url === "/health/ready" },
   });
 }

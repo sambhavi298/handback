@@ -102,8 +102,12 @@ test("the log has one line per request and no private data", async () => {
   const logged = createApp({ log: pino({ level: "info" }, stream) });
   const res = await request(logged).post("/api/auth/login?q=private-search").send({ email: user.email, password: PASSWORD });
   await vi.waitFor(() => expect(lines).toHaveLength(1));
+  await request(logged).get("/api/me/claims");
+  await vi.waitFor(() => expect(lines).toHaveLength(2));
+  expect(lines[1]!.match(/"status"/g)).toHaveLength(1); // a refused request is also described once
   const line = JSON.parse(lines[0]!);
   expect(line).toMatchObject({ method: "POST", route: "/api/auth/login", status: 200, requestId: res.headers["x-request-id"] });
   expect(line.durationMs).toBeGreaterThan(0);
+  expect(lines[0]!.match(/"status"/g)).toHaveLength(1);
   for (const secret of [PASSWORD, "__Host-session", "private-search", user.email]) expect(lines[0]).not.toContain(secret);
 });

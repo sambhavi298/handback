@@ -1,6 +1,6 @@
 # Handback: full-stack project spec
 
-This is a starting proposal. Sambhavi can change any choice in it. See CLAUDE.md.
+This is a starting proposal. Sambhavi can change any choice in it.
 
 ## The idea
 

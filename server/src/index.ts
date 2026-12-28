@@ -1,9 +1,25 @@
 import { createApp } from "./app.ts";
+import { config } from "./config.ts";
+import { scheduleCleanUp } from "./jobs/cleanup.ts";
+import { db } from "./lib/db.ts";
+import { logger } from "./lib/logger.ts";
+import { redis, waitForRedis } from "./lib/redis.ts";
 
-// The host sets PORT. On our own computers we use 3000.
-const port = Number(process.env.PORT ?? 3000);
+await waitForRedis();
+const cleanUpTimer = scheduleCleanUp();
 
-createApp().listen(port, (error) => {
+const server = createApp().listen(config.PORT, (error) => {
   if (error) throw error;
-  console.log(`Handback server listening on port ${port}`);
+  logger.info({ port: config.PORT }, "server started");
+});
+
+// On a deploy the host sends SIGTERM. Finish the open requests, then leave.
+process.on("SIGTERM", () => {
+  clearInterval(cleanUpTimer);
+  server.close(async () => {
+    await db.$disconnect();
+    redis.disconnect();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 25_000).unref();
 });

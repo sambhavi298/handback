@@ -1,0 +1,26 @@
+# Describes the server to Render. In Render choose New > Blueprint and pick this repository.
+services:
+  - type: web
+    name: handback
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health/ready
+    # GitHub Actions starts each deploy after the tests pass, so Render must not do it by itself.
+    autoDeployTrigger: "off"
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: TRUST_PROXY, value: 1 }
+      - { key: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+      # Render asks for these when you create the service. They are never stored in Git.
+      - { key: PUBLIC_URL, sync: false }
+      - { key: DATABASE_URL, sync: false }
+      - { key: REDIS_URL, sync: false }
+      - { key: R2_ENDPOINT, sync: false }
+      - { key: R2_BUCKET, sync: false }
+      - { key: R2_ACCESS_KEY_ID, sync: false }
+      - { key: R2_SECRET_ACCESS_KEY, sync: false }
+      - { key: RESEND_API_KEY, sync: false }
+      - { key: EMAIL_FROM, sync: false }
+      - { key: OTEL_EXPORTER_OTLP_ENDPOINT, sync: false }
+      - { key: OTEL_EXPORTER_OTLP_HEADERS, sync: false }

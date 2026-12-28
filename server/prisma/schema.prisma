@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  member
+  staff
+  admin
+}
+
+enum ItemStatus {
+  open
+  claimed
+  returned
+  archived
+}
+
+enum ClaimStatus {
+  waiting
+  approved
+  rejected
+  expired
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  role         Role       @default(member)
+  isSuspended  Boolean    @default(false) @map("is_suspended")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  sessions     Session[]
+  items        Item[]
+  claims       Claim[]    @relation("claimant")
+  decisions    Claim[]    @relation("decider")
+  saves        Save[]
+  auditEntries AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  tokenHash String   @id @map("token_hash")
+  userId    Int      @map("user_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Category {
+  id           Int     @id @default(autoincrement())
+  name         String  @unique
+  allowsPhotos Boolean @default(true) @map("allows_photos")
+  items        Item[]
+
+  @@map("categories")
+}
+
+model Place {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  items Item[]
+
+  @@map("places")
+}
+
+// The id is also the ticket number people see. Newest first means highest id first.
+model Item {
+  id           Int         @id @default(autoincrement())
+  title        String
+  description  String      @default("")
+  categoryId   Int         @map("category_id")
+  placeId      Int         @map("place_id")
+  foundOn      DateTime    @map("found_on") @db.Date
+  hiddenDetail String      @map("hidden_detail")
+  status       ItemStatus  @default(open)
+  postedById   Int         @map("posted_by")
+  pickupBy     DateTime?   @map("pickup_by") @db.Timestamptz
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  category     Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  place        Place       @relation(fields: [placeId], references: [id], onDelete: Restrict)
+  postedBy     User        @relation(fields: [postedById], references: [id], onDelete: Restrict)
+  photos       ItemPhoto[]
+  claims       Claim[]
+  saves        Save[]
+
+  @@index([status, id(sort: Desc)])
+  @@index([postedById])
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "items_title_trgm")
+  @@index([description(ops: raw("gin_trgm_ops"))], type: Gin, map: "items_description_trgm")
+  @@map("items")
+}
+
+model ItemPhoto {
+  itemId     Int    @map("item_id")
+  position   Int
+  storageKey String @map("storage_key")
+  width      Int
+  height     Int
+  item       Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, position])
+  @@map("item_photos")
+}
+
+model Claim {
+  id          Int         @id @default(autoincrement())
+  itemId      Int         @map("item_id")
+  claimantId  Int         @map("claimant_id")
+  proof       String
+  status      ClaimStatus @default(waiting)
+  decidedById Int?        @map("decided_by")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  item        Item        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  claimant    User        @relation("claimant", fields: [claimantId], references: [id], onDelete: Restrict)
+  decidedBy   User?       @relation("decider", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@unique([itemId, claimantId])
+  @@index([status, id])
+  @@index([claimantId])
+  @@map("claims")
+}
+
+model Save {
+  userId Int  @map("user_id")
+  itemId Int  @map("item_id")
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item   Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, itemId])
+  @@index([itemId])
+  @@map("saves")
+}
+
+// actorId is empty when the daily clean-up did it.
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int?     @map("actor_id")
+  action    String
+  target    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@map("audit_log")
+}

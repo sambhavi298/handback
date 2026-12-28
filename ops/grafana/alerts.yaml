@@ -1,0 +1,35 @@
+# Made by make-dashboard.mjs. In Grafana Cloud, import it under Alerts > Alert rules > Import.
+groups:
+- name: handback-p95
+  interval: 1m
+  rules:
+  - alert: One item is slow
+    expr: "1000 * histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"handback\", http_request_method=\"GET\", http_route=\"/api/items/:id\"}[10m]))) > 200"
+    for: 10m
+    labels: { severity: warning }
+    annotations: { summary: "The p95 of GET /api/items/:id has been over 200 ms for 10 minutes." }
+  - alert: Browse and search is slow
+    expr: "1000 * histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"handback\", http_request_method=\"GET\", http_route=\"/api/items\"}[10m]))) > 300"
+    for: 10m
+    labels: { severity: warning }
+    annotations: { summary: "The p95 of GET /api/items has been over 300 ms for 10 minutes." }
+  - alert: Claim an item is slow
+    expr: "1000 * histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"handback\", http_request_method=\"POST\", http_route=\"/api/items/:id/claims\"}[10m]))) > 400"
+    for: 10m
+    labels: { severity: warning }
+    annotations: { summary: "The p95 of POST /api/items/:id/claims has been over 400 ms for 10 minutes." }
+  - alert: Log in is slow
+    expr: "1000 * histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"handback\", http_request_method=\"POST\", http_route=\"/api/auth/login\"}[10m]))) > 800"
+    for: 10m
+    labels: { severity: warning }
+    annotations: { summary: "The p95 of POST /api/auth/login has been over 800 ms for 10 minutes." }
+  - alert: Post an item is slow
+    expr: "1000 * histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"handback\", http_request_method=\"POST\", http_route=\"/api/items\"}[10m]))) > 4000"
+    for: 10m
+    labels: { severity: warning }
+    annotations: { summary: "The p95 of POST /api/items has been over 4000 ms for 10 minutes." }
+  - alert: Handback has errors
+    expr: 'sum(rate(http_server_request_duration_seconds_count{service_name="handback", http_response_status_code=~"5.."}[10m])) / sum(rate(http_server_request_duration_seconds_count{service_name="handback"}[10m])) > 0.05'
+    for: 10m
+    labels: { severity: critical }
+    annotations: { summary: "More than 5% of requests failed for 10 minutes." }

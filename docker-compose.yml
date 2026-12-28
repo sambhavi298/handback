@@ -20,5 +20,12 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       retries: 30
+  # Optional local Grafana, to see traces and p95 without an account:
+  #   docker compose --profile monitoring up -d
+  # Then start the server with OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 and open http://localhost:3300
+  grafana:
+    image: grafana/otel-lgtm
+    profiles: ["monitoring"]
+    ports: ["127.0.0.1:3300:3000", "127.0.0.1:4318:4318"]
 volumes:
   pgdata:

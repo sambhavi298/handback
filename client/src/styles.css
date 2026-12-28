@@ -1,0 +1,55 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/atkinson-hyperlegible-next";
+
+/* The whole look comes from these values. Change one here and it changes everywhere. */
+@theme {
+  --color-page: #edf1ec;
+  --color-card: #ffffff;
+  --color-ink: #14231e;
+  --color-soft: #52635c;
+  --color-line: #cbd5ce;
+  --color-green: #0b4f41;
+  --color-green-deep: #073a30;
+  --color-mist: #dbe6df;
+  --color-ticket: #ffc83d;
+  --color-danger: #a92a1c;
+  --color-danger-soft: #fbe6e2;
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --font-title: "Bricolage Grotesque Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  html { background: var(--color-page); color: var(--color-ink); scrollbar-gutter: stable; }
+  h1, h2, h3 { font-family: var(--font-title); text-wrap: balance; }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-green); outline-offset: 2px; }
+  dialog::backdrop { background: rgb(7 58 48 / 0.45); }
+}
+
+/* The perforated edge of a ticket: a dashed line with a notch cut out of each side. */
+@utility perforated {
+  position: relative;
+  border-top: 2px dashed var(--color-line);
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    top: -9px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--color-page);
+    border: 1px solid var(--color-line);
+  }
+  &::before { left: -9px; clip-path: inset(0 0 0 50%); }
+  &::after { right: -9px; clip-path: inset(0 50% 0 0); }
+}
+
+/* The card photo grows into the item page photo. */
+::view-transition-group(item-photo) { animation-duration: 200ms; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 150ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

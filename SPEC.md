@@ -80,6 +80,8 @@ One Express server in one Docker container on Render serves the React app and th
 | Testing | Vitest, Supertest, Playwright, k6 | API, browser and load tests |
 | Delivery | Docker, GitHub Actions, Render | Test, deploy, roll back |
 
+The code is one repo using npm workspaces: `server/` for the API now, and `client/` for the website when its first block starts. Node 24 runs the TypeScript files directly, so the server has no build step; `tsc` only checks types.
+
 ## Data model
 
 Nine tables hold everything. The important rules live in the database, so a bug in the code cannot break them.

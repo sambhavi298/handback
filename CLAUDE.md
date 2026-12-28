@@ -31,6 +31,7 @@ For every block:
 
 - Small commits with clear messages. One block is at least one commit.
 - Never force-push, rewrite history or change commit dates.
+- Never add Claude attribution: no "Co-Authored-By: Claude" or "Generated with Claude Code" lines in commits or pull requests.
 - Never commit secrets or `.env` files. Check before every push.
 - If tests fail, tell me and fix them before pushing.
 
